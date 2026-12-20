@@ -52,6 +52,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <div id="time">00:00:00</div>
     <div id="state">대기 중</div>
     <p class="mut" id="auto" style="text-align:center;min-height:22px"></p>
+    <div class="row" style="margin-top:4px"><button id="grant" hidden>저장 폴더 허용하고 중간 저장 켜기</button></div>
     <div class="row">
       <button class="pri" id="start">녹음 시작</button>
       <button id="pause" disabled>일시정지</button>
@@ -68,13 +69,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 </main>
 <script>
 const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0');
-let useDir=false,rec=null,stream=null,chunks=[],sec=0,tick=null,startedAt=null;
+let stopPerm=null,useDir=false,rec=null,stream=null,chunks=[],sec=0,tick=null,startedAt=null;
 const show=()=>{$('time').textContent=pad(Math.floor(sec/3600))+':'+pad(Math.floor(sec/60)%60)+':'+pad(sec%60)};
 const setState=(t,on)=>{$('state').textContent=t;$('state').className=on?'on':''};
 const run=()=>{clearInterval(tick);tick=setInterval(()=>{sec++;show()},1000)};
 function buttons(){const a=!!rec;$('start').disabled=a;$('pause').disabled=!a;$('stop').disabled=!a;$('title').disabled=a}
 /* opened from the diary: the diary passes the file name it wrote into the memo (a time stamp only) */
-let linked='',linkedN=0;try{const h=decodeURIComponent((location.hash.match(/[#&]n=([^&]+)/)||[])[1]||'');if(/^녹음_[0-9_-]{10,30}$/.test(h))linked=h}catch(e){}
+let linked='',linkedN=0;try{const h=decodeURIComponent(((location.search+'&'+location.hash).match(/[?#&]n=([^&#]+)/)||[])[1]||'');if(/^녹음_[0-9_-]{10,30}$/.test(h))linked=h}catch(e){}
 if(linked)addEventListener('DOMContentLoaded',()=>{const t=$('title');t.closest('.card').insertAdjacentHTML('afterbegin','<p class="mut" style="margin-bottom:8px">다이어리 메모에서 연 녹음입니다. 파일 이름은 메모에 적힌 이름 그대로 저장됩니다.</p>');t.hidden=true;t.previousElementSibling.hidden=true});
 function fileName(ext){if(linked)return linked+(linkedN?'_'+(linkedN+1):'')+'.'+ext;const d=startedAt,t=$('title').value.trim().replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' ').trim();
   return '녹음_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+(t?'_'+t:'')+'.'+ext}
@@ -99,7 +100,7 @@ function flush(){if(flushing)return flushing;
     catch(e){flushErr=true;$('auto').textContent='중간 저장을 하지 못했어요. 멈출 때 한꺼번에 저장합니다.'}
     flushing=null})();return flushing}
 /* opened from the diary's "remove" button: delete that recording from the folder after one confirmation here */
-let delName='';try{const h=decodeURIComponent((location.hash.match(/[#&]del=([^&]+)/)||[])[1]||'');if(/^녹음_[0-9_-]{10,30}\.(webm|m4a)$/.test(h))delName=h}catch(e){}
+let delName='';try{const h=decodeURIComponent(((location.search+'&'+location.hash).match(/[?#&]del=([^&#]+)/)||[])[1]||'');if(/^녹음_[0-9_-]{10,30}\.(webm|m4a)$/.test(h))delName=h}catch(e){}
 function delSetup(){if(!delName)return;const c=$('delcard'),m=$('delmsg'),done=t=>{m.textContent=t;$('delyes').hidden=true;$('delno').textContent='닫기'};c.hidden=false;
   m.textContent='다이어리 메모에서 지운 녹음입니다. 저장 폴더에서도 "'+delName+'" 파일을 삭제할까요? 삭제하면 여기서는 되돌릴 수 없습니다.';
   $('delno').onclick=()=>{c.hidden=true};
@@ -109,29 +110,31 @@ function delSetup(){if(!delName)return;const c=$('delcard'),m=$('delmsg'),done=t
     catch(e){done(e&&e.name==='NotFoundError'?'저장 폴더에 그 파일이 없어요. 이미 지워졌거나 녹음하지 않은 항목입니다.':'파일을 삭제하지 못했어요. 폴더에서 직접 지워 주세요.')}}}
 /* opened from the diary's record button: start at once when the folder may already be written to */
 async function autoStart(){if(!linked||rec)return;
-  if(!dir){setState('처음 한 번만: "저장 폴더 고르기"로 폴더를 고른 뒤 "녹음 시작"을 눌러 주세요.');return}
-  if(await dirState()!=='granted'){setState('저장 폴더 허용이 필요해요. "녹음 시작"을 한 번 눌러 주세요.');return}
   $('start').click()}
 (async()=>{try{dir=await idb('readonly',s=>s.get('dir'))||null}catch(e){}await dirShow();delSetup();autoStart()})();
 function saveFile(url,name){const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()}
 
 $('start').onclick=async()=>{$('err').textContent='';
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){$('err').textContent='이 브라우저에서는 녹음할 수 없어요. 크롬이나 엣지로 열어 주세요.';return}
+  const dp=dirReady();
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}
   catch(e){$('err').textContent=e&&e.name==='NotFoundError'?'마이크를 찾지 못했어요. 마이크가 연결되어 있는지 확인해 주세요.':'마이크를 쓸 수 없어요. 주소창 옆의 마이크 허용을 눌렀는지, Windows 설정의 마이크 권한이 켜져 있는지 확인해 주세요.';return}
   const type=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
-  useDir=await dirReady();dirShow();
+  useDir=await dp;dirShow();stopPerm=null;
   chunks=[];sec=0;show();startedAt=new Date();
   rec=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:96000},type?{mimeType:type}:{}));
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   fh=null;written=0;flushErr=false;clearInterval(flushT);$('auto').textContent='';
-  if(useDir){curName=fileName((rec.mimeType||type).includes('mp4')?'m4a':'webm');flushT=setInterval(flush,15000);setTimeout(flush,3000)}
+  curName=fileName((rec.mimeType||type).includes('mp4')?'m4a':'webm');
+  if(useDir){flushT=setInterval(flush,15000);setTimeout(flush,3000)}
+  else{$('auto').textContent=dir?'저장 폴더 허용 전이라 중간 저장이 꺼져 있어요. 아래 버튼을 한 번 눌러 주세요.':'저장 폴더를 고르지 않아, 멈출 때 다운로드 폴더에 저장합니다.';$('grant').hidden=!dir}
   rec.onstop=()=>{clearInterval(tick);clearInterval(flushT);stream.getTracks().forEach(t=>t.stop());
     const mime=rec.mimeType||type||'audio/webm',blob=new Blob(chunks,{type:mime}),url=URL.createObjectURL(blob),name=fileName(mime.includes('mp4')?'m4a':'webm');
     rec=null;buttons();if(linked)linkedN++;
     if(!blob.size){setState('녹음된 소리가 없어요.');return}
     const fin=where=>{setState('저장했어요: '+name+' ('+where+')');$('auto').textContent=''};
-    if(dir&&useDir){(async()=>{await flush();await flush();if(flushErr||written<chunks.length)await writeToDir(blob,name)})().then(()=>fin('"'+dir.name+'" 폴더'),()=>{saveFile(url,name);fin('폴더에 쓰지 못해 다운로드 폴더');$('err').textContent='저장 폴더에 쓰지 못했어요. 다운로드 폴더에 저장했습니다.'})}
+    $('grant').hidden=true;const sp=stopPerm;
+    if(dir){(async()=>{if(!useDir){if(!(sp&&await sp))throw new Error('noperm');await writeToDir(blob,name);return}await flush();await flush();if(flushErr||written<chunks.length)await writeToDir(blob,name)})().then(()=>fin('"'+dir.name+'" 폴더'),()=>{saveFile(url,name);fin('폴더에 쓰지 못해 다운로드 폴더');$('err').textContent='저장 폴더에 쓰지 못했어요(폴더 허용이 없었을 수 있어요). 다운로드 폴더에 저장했습니다.'})}
     else{saveFile(url,name);fin('다운로드 폴더')}
     $('empty').hidden=true;const it=document.createElement('div');it.className='item';
     const b=document.createElement('b');b.textContent=name+' · '+$('time').textContent;
@@ -139,11 +142,13 @@ $('start').onclick=async()=>{$('err').textContent='';
     const again=document.createElement('button');again.textContent='다시 저장';again.onclick=()=>saveFile(url,name);
     it.append(b,au,again);$('list').prepend(it)};
   rec.start(1000);run();setState('녹음 중',true);$('pause').textContent='일시정지';buttons()};
-$('pick').onclick=async()=>{try{const h=await window.showDirectoryPicker({mode:'readwrite',id:'rec'});dir=h;try{await idb('readwrite',s=>s.put(h,'dir'))}catch(e){}dirShow()}catch(e){}};
+$('pick').onclick=async()=>{try{const h=await window.showDirectoryPicker({mode:'readwrite',id:'rec'});dir=h;try{await idb('readwrite',s=>s.put(h,'dir'))}catch(e){}dirShow();if(rec){useDir=false;fh=null;written=0;enableDir()}}catch(e){}};
 $('pause').onclick=()=>{if(!rec)return;
   if(rec.state==='recording'){rec.pause();clearInterval(tick);setState('일시정지됨');$('pause').textContent='이어서 녹음'}
   else if(rec.state==='paused'){rec.resume();run();setState('녹음 중',true);$('pause').textContent='일시정지'}};
-$('stop').onclick=()=>{if(rec&&rec.state!=='inactive')rec.stop()};
+$('stop').onclick=()=>{if(!rec||rec.state==='inactive')return;stopPerm=dir&&!useDir?dirReady():null;rec.stop()};
+async function enableDir(){if(!rec||!dir||useDir)return;if(!await dirReady())return;useDir=true;$('grant').hidden=true;dirShow();clearInterval(flushT);flushT=setInterval(flush,15000);flush()}
+$('grant').onclick=enableDir;
 addEventListener('beforeunload',e=>{if(rec){e.preventDefault();e.returnValue=''}});
 </script>
 </body>
