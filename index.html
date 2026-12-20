@@ -34,6 +34,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   <h1>다이어리 녹음기</h1>
   <p class="mut">녹음을 멈추면 소리 파일이 아래 저장 폴더에 바로 저장됩니다. 녹음하는 동안에도 15초마다 그 파일에 이어서 저장하므로, 중간에 끊겨도 그때까지의 녹음이 남습니다. 폴더를 정하지 않았으면 멈출 때 다운로드 폴더에 저장됩니다.</p>
 
+  <div class="card" id="delcard" hidden>
+    <b>녹음 파일 삭제</b>
+    <p id="delmsg" style="margin:6px 0;word-break:break-all"></p>
+    <div class="row" style="justify-content:flex-start"><button class="pri" id="delyes">파일 삭제</button><button id="delno">그대로 두기</button></div>
+  </div>
+
   <div class="card">
     <b>저장 폴더</b>
     <p class="mut" id="dirmsg">아직 정하지 않았습니다.</p>
@@ -92,12 +98,21 @@ function flush(){if(flushing)return flushing;
         const n=new Date();$('auto').textContent='중간 저장됨 '+pad(n.getHours())+':'+pad(n.getMinutes())+':'+pad(n.getSeconds())+' · 여기까지는 끊겨도 남습니다'}}
     catch(e){flushErr=true;$('auto').textContent='중간 저장을 하지 못했어요. 멈출 때 한꺼번에 저장합니다.'}
     flushing=null})();return flushing}
+/* opened from the diary's "remove" button: delete that recording from the folder after one confirmation here */
+let delName='';try{const h=decodeURIComponent((location.hash.match(/[#&]del=([^&]+)/)||[])[1]||'');if(/^녹음_[0-9_-]{10,30}\.(webm|m4a)$/.test(h))delName=h}catch(e){}
+function delSetup(){if(!delName)return;const c=$('delcard'),m=$('delmsg'),done=t=>{m.textContent=t;$('delyes').hidden=true;$('delno').textContent='닫기'};c.hidden=false;
+  m.textContent='다이어리 메모에서 지운 녹음입니다. 저장 폴더에서도 "'+delName+'" 파일을 삭제할까요? 삭제하면 여기서는 되돌릴 수 없습니다.';
+  $('delno').onclick=()=>{c.hidden=true};
+  $('delyes').onclick=async()=>{if(!dir){done('저장 폴더를 아직 고르지 않아 삭제하지 못했어요. 폴더에서 직접 지워 주세요.');return}
+    if(!await dirReady()){done('저장 폴더 허용을 받지 못해 삭제하지 못했어요.');return}
+    try{await dir.removeEntry(delName);done('"'+delName+'" 파일을 삭제했어요.')}
+    catch(e){done(e&&e.name==='NotFoundError'?'저장 폴더에 그 파일이 없어요. 이미 지워졌거나 녹음하지 않은 항목입니다.':'파일을 삭제하지 못했어요. 폴더에서 직접 지워 주세요.')}}}
 /* opened from the diary's record button: start at once when the folder may already be written to */
 async function autoStart(){if(!linked||rec)return;
   if(!dir){setState('처음 한 번만: "저장 폴더 고르기"로 폴더를 고른 뒤 "녹음 시작"을 눌러 주세요.');return}
   if(await dirState()!=='granted'){setState('저장 폴더 허용이 필요해요. "녹음 시작"을 한 번 눌러 주세요.');return}
   $('start').click()}
-(async()=>{try{dir=await idb('readonly',s=>s.get('dir'))||null}catch(e){}await dirShow();autoStart()})();
+(async()=>{try{dir=await idb('readonly',s=>s.get('dir'))||null}catch(e){}await dirShow();delSetup();autoStart()})();
 function saveFile(url,name){const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()}
 
 $('start').onclick=async()=>{$('err').textContent='';
