@@ -92,17 +92,22 @@ function flush(){if(flushing)return flushing;
         const n=new Date();$('auto').textContent='중간 저장됨 '+pad(n.getHours())+':'+pad(n.getMinutes())+':'+pad(n.getSeconds())+' · 여기까지는 끊겨도 남습니다'}}
     catch(e){flushErr=true;$('auto').textContent='중간 저장을 하지 못했어요. 멈출 때 한꺼번에 저장합니다.'}
     flushing=null})();return flushing}
-(async()=>{try{dir=await idb('readonly',s=>s.get('dir'))||null}catch(e){}dirShow()})();
+/* opened from the diary's record button: start at once when the folder may already be written to */
+async function autoStart(){if(!linked||rec)return;
+  if(!dir){setState('처음 한 번만: "저장 폴더 고르기"로 폴더를 고른 뒤 "녹음 시작"을 눌러 주세요.');return}
+  if(await dirState()!=='granted'){setState('저장 폴더 허용이 필요해요. "녹음 시작"을 한 번 눌러 주세요.');return}
+  $('start').click()}
+(async()=>{try{dir=await idb('readonly',s=>s.get('dir'))||null}catch(e){}await dirShow();autoStart()})();
 function saveFile(url,name){const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()}
 
 $('start').onclick=async()=>{$('err').textContent='';
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){$('err').textContent='이 브라우저에서는 녹음할 수 없어요. 크롬이나 엣지로 열어 주세요.';return}
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}
   catch(e){$('err').textContent=e&&e.name==='NotFoundError'?'마이크를 찾지 못했어요. 마이크가 연결되어 있는지 확인해 주세요.':'마이크를 쓸 수 없어요. 주소창 옆의 마이크 허용을 눌렀는지, Windows 설정의 마이크 권한이 켜져 있는지 확인해 주세요.';return}
   const type=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
   useDir=await dirReady();dirShow();
   chunks=[];sec=0;show();startedAt=new Date();
-  rec=new MediaRecorder(stream,type?{mimeType:type}:{});
+  rec=new MediaRecorder(stream,Object.assign({audioBitsPerSecond:96000},type?{mimeType:type}:{}));
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   fh=null;written=0;flushErr=false;clearInterval(flushT);$('auto').textContent='';
   if(useDir){curName=fileName((rec.mimeType||type).includes('mp4')?'m4a':'webm');flushT=setInterval(flush,15000);setTimeout(flush,3000)}
